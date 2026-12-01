@@ -75,8 +75,9 @@ echo -e "Line 1\nLine 2\nLine 3" | ./sysmatt.escpos.ticket.print \
 |------|---------|-------------|
 | `-d`, `--dest` | `citizen-raw` | CUPS printer destination name |
 | `-R`, `--remote` | _(local)_ | Remote print spooler host (`lp -h HOST`) |
-| `-p`, `--profile` | _(none)_ | ESC/POS printer profile name (accepted but currently ignored) |
-| `-P`, `--pixwidth` | `576` | Printable pixel width — CT-S310: `576`, generic 58 mm: `384` |
+| `-p`, `--profile` | _(none)_ | python-escpos printer profile name — see [Printer profiles](#printer-profiles) |
+| `--list-profiles` | | List profile names with their pixel widths and exit |
+| `-P`, `--pixwidth` | from `--profile`, else `576` | Printable pixel width — CT-S310: `576`, generic 58 mm: `384` |
 | `--impl` | `bitImageColumn` | Graphics implementation: `bitImageRaster`, `graphics`, or `bitImageColumn` — see [Choosing `--impl`](#choosing---impl) |
 | `--fragment-height` | `256` | Send images in slices of at most this many rows. `bitImageColumn` rounds to a multiple of 24; `graphics` is capped to fit its length field |
 | `--density` | _(unset)_ | Print density (alpha; ESC/POS fn=49, not supported on all models) |
@@ -169,6 +170,19 @@ A printed ticket is laid out in this order:
 │                             │  ← eject lines
 └─────────────────────────────┘
 ```
+
+---
+
+## Printer profiles
+
+`--profile NAME` (e.g. `TM-T20II`, `POS-5890`) uses a python-escpos profile to set:
+
+- **Width:** used unless `--pixwidth` is given. Profiles without a width fall back to `576`.
+- **Character tables:** which code pages are used for accented text.
+- **Barcodes:** profiles without hardware barcodes print them as images.
+- **Font and cutter:** profiles without font B print the footer in font A; `--cut` warns if there is no cutter.
+
+`--impl` is never changed by the profile; a warning is shown if the profile doesn't list it. An unknown profile name is an error.
 
 ---
 

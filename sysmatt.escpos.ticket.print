@@ -13,6 +13,9 @@ from string import ascii_letters
 
 import escpos.printer
 import numpy as np
+from barcode.codex import Code39
+from escpos.capabilities import CAPABILITIES
+from escpos.exceptions import BarcodeCodeError
 from PIL import ExifTags, Image, ImageChops, ImageDraw, ImageFont, ImageOps
 
 # Separator bar: 2px white / 3px black / 3px white
@@ -43,6 +46,23 @@ Install python-escpos (try PyPI first; build from source if the release is outda
     cd python-escpos && pip install .
 """
 
+PROFILES = CAPABILITIES['profiles']
+DEFAULT_PIXWIDTH = 576
+
+
+def profile_pixwidth(name):
+    # None when the profile doesn't state a width ("Unknown")
+    width = PROFILES[name]['media'].get('width', {}).get('pixels')
+    return width if isinstance(width, int) and width > 0 else None
+
+
+class ListProfiles(argparse.Action):
+    def __call__(self, parser, namespace, values, option_string=None):
+        for name in sorted(PROFILES, key=str.lower):
+            print(f'{name:<16} {profile_pixwidth(name) or "-":>5}  {PROFILES[name].get("name", "")}')
+        parser.exit()
+
+
 parser = argparse.ArgumentParser(
     formatter_class=argparse.RawDescriptionHelpFormatter,
     epilog=moreHelp,
@@ -52,7 +72,8 @@ parser.add_argument("-D", "--debug",      help="enable debug output and save int
 parser.add_argument("-l", "--logo",       help="image file to print at top of ticket", type=str)
 parser.add_argument(      "--landscape",  help="rotate everything to landscape for banner printing (alpha); only works reliably with TTF fonts", action="store_true")
 parser.add_argument(      "--logomax",    help="resize logo so neither dimension exceeds this many pixels", type=int)
-parser.add_argument("-p", "--profile",    help="ESC/POS printer profile name (accepted but currently ignored)", type=str)
+parser.add_argument("-p", "--profile",    help="python-escpos printer profile name; sets width, character tables and features (see --list-profiles)", type=str)
+parser.add_argument(      "--list-profiles", help="list printer profiles with their pixel widths and exit", action=ListProfiles, nargs=0)
 parser.add_argument(      "--header",     help="super-header text printed above the title in extra large text", type=str, default="")
 parser.add_argument(      "--headerttf",  help="render header as an image using this TTF font file (--hsize controls font size)", type=str, default='')
 parser.add_argument(      "--titlettf",   help="render title as an image using this TTF font file (--tsize controls font size)", type=str, default='')
@@ -62,7 +83,7 @@ parser.add_argument(      "--device",     help="print directly to this device (e
 parser.add_argument("-t", "--trailer",    help="small text appended after the timestamp in the ticket footer", type=str, default="")
 parser.add_argument("-T", "--tsize",      help="title text size multiplier", type=int, default=2)
 parser.add_argument("-S", "--size",       help="body text size multiplier", type=int, default=1)
-parser.add_argument("-P", "--pixwidth",   help="printable pixel width — CT-S310: 576 (default), generic 58mm: 384", type=int, default=576)
+parser.add_argument("-P", "--pixwidth",   help="printable pixel width — CT-S310: 576, generic 58mm: 384 (default: from --profile, else 576)", type=int)
 parser.add_argument("-H", "--head",       help="print only the first N lines of body text (0 = no limit)", type=int, default=0)
 parser.add_argument("-c", "--cut",        help="partial-cut paper after printing", action="store_true")
 parser.add_argument("-b", "--beep",       help="trigger printer buzzer after printing", action="store_true")
@@ -86,6 +107,10 @@ parser.add_argument("title",              help="ticket title (required)", type=s
 
 args = parser.parse_args()
 
+if args.profile and args.profile not in PROFILES:
+    parser.error(f"unknown --profile {args.profile!r}; see --list-profiles")
+if args.pixwidth is None:
+    args.pixwidth = (args.profile and profile_pixwidth(args.profile)) or DEFAULT_PIXWIDTH
 if args.pixwidth <= 0:
     parser.error(f"--pixwidth must be > 0 (got {args.pixwidth})")
 if args.fragment_height <= 0:
@@ -105,9 +130,31 @@ def handleBarcodes(chunk):
         logger.debug(f'bcdata[{bcdata}]')
         if len(bcdata) > 20:
             continue
-        p.barcode(bcdata, 'CODE39')
+        if p.profile.supports('barcodeA') or p.profile.supports('barcodeB'):
+            p.barcode(bcdata, 'CODE39')
+        else:
+            print_soft_barcode(bcdata)
         # barcode() leaves the printer centred; put the body text style back
         set_text(size=args.size)
+
+
+def print_soft_barcode(bcdata):
+    # For profiles without hardware barcodes. python-escpos has its own software
+    # fallback, but it appends a checksum character and ignores --impl.
+    if not p.check_barcode('CODE39', bcdata):
+        raise BarcodeCodeError(f"Barcode '{bcdata}' not in a valid format for type 'CODE39'")
+    pattern = Code39(bcdata, add_checksum=False).build()[0]
+    bars = Image.new('L', (len(pattern), 1))
+    bars.putdata([0 if module == '1' else 255 for module in pattern])
+    # 3 dots per module like the hardware barcodes, less if it wouldn't fit
+    # along with a 10-module quiet zone on each side
+    for dots in (3, 2, 1):
+        if (bars.width + 20) * dots <= args.pixwidth:
+            print_image(bars.resize((bars.width * dots, 64), Image.Resampling.NEAREST), center=True)
+            set_text(align='center')
+            p.text(f'{bcdata}\n')
+            return
+    logger.error(f'Barcode too wide to print: {bcdata}')
 
 
 def renderTextAsImage(text, fontSize, fontFile):
@@ -227,9 +274,16 @@ def autoRotateImage(im):
 
 logger.info(f'STARTUP sys.path=[{sys.path}]')
 
-p = escpos.printer.Dummy()
+p = escpos.printer.Dummy(profile=args.profile)
 p.profile.profile_data['media']['width']['pixels'] = args.pixwidth
 imageImpl = args.impl
+logger.info(f'profile[{args.profile}] pixwidth[{args.pixwidth}] impl[{imageImpl}]')
+
+if args.profile:
+    if not p.profile.supports(imageImpl):
+        logger.warning(f'profile {args.profile} does not list --impl {imageImpl}; using it anyway')
+    if args.cut and not (p.profile.supports('paperPartCut') or p.profile.supports('paperFullCut')):
+        logger.warning(f'profile {args.profile} has no cutter; --cut will only feed paper')
 
 # ESC @: start from a known state, whatever the previous job left behind
 p._raw(b'\x1b@')
@@ -283,6 +337,8 @@ def print_sep(height=8):
 
 
 def set_text(align='left', bold=False, size=1, font='a', smooth=False):
+    if font == 'b' and '1' not in p.profile.fonts:
+        font = 'a'
     p.set(align=align, font=font, bold=bold, underline=0,
           width=size, height=size, density=9, invert=False,
           smooth=smooth, flip=False, double_width=False,
