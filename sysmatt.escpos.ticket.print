@@ -129,7 +129,9 @@ printErrors = 0
 
 def handleBarcodes(chunk):
     # Inline CODE39 barcode: surround a word with asterisks, e.g. *BARCODE*
-    for bcdata in re.findall(r'[\n\s]\*(\w+)\*[\s\n]', chunk):
+    # It must stand alone: start/end of line or whitespace on both sides. The
+    # lookarounds don't consume that whitespace, so neighbours can share it.
+    for bcdata in re.findall(r'(?<!\S)\*(\w+)\*(?!\S)', chunk):
         logger.debug(f'bcdata[{bcdata}]')
         # The text itself has already been printed, so skipping loses nothing
         if len(bcdata) > 20:
