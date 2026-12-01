@@ -106,6 +106,8 @@ def handleBarcodes(chunk):
         if len(bcdata) > 20:
             continue
         p.barcode(bcdata, 'CODE39')
+        # barcode() leaves the printer centred; put the body text style back
+        set_text(size=args.size)
 
 
 def renderTextAsImage(text, fontSize, fontFile):
@@ -415,5 +417,12 @@ else:
     if args.remote:
         lp_cmd += ['-h', args.remote]
     lp_cmd += ['-d', args.dest, '-o', 'raw']
-    with subprocess.Popen(lp_cmd, stdin=subprocess.PIPE) as pr:
-        pr.stdin.write(p.output)
+    try:
+        rc = subprocess.run(lp_cmd, input=p.output).returncode
+    except OSError as err:
+        logger.error(f'Could not run lp: {err}')
+        sys.exit(1)
+    if rc != 0:
+        logger.error(f'lp failed with exit code {rc}')
+        # a negative code means lp was killed by a signal
+        sys.exit(rc if rc > 0 else 1)
