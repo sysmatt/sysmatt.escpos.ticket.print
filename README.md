@@ -78,6 +78,7 @@ echo -e "Line 1\nLine 2\nLine 3" | ./sysmatt.escpos.ticket.print \
 | `-p`, `--profile` | _(none)_ | ESC/POS printer profile name |
 | `-P`, `--pixwidth` | `576` | Printable pixel width — CT-S310: `576`, generic 58 mm: `384` |
 | `--impl` | `bitImageColumn` | Graphics implementation: `bitImageRaster`, `graphics`, or `bitImageColumn` — see [Choosing `--impl`](#choosing---impl) |
+| `--fragment-height` | `256` | Send images in slices of at most this many rows. `bitImageColumn` rounds to a multiple of 24; `graphics` is capped to fit its length field |
 | `--density` | _(unset)_ | Print density (alpha; ESC/POS fn=49, not supported on all models) |
 
 ### Layout & text sizing
@@ -88,7 +89,7 @@ echo -e "Line 1\nLine 2\nLine 3" | ./sysmatt.escpos.ticket.print \
 | `-S`, `--size` | `1` | Body text size multiplier |
 | `-T`, `--tsize` | `2` | Title text size multiplier |
 | `--hsize` | `4` | Header text size multiplier |
-| `-e`, `--eject` | `1` | Number of blank lines printed after the ticket to advance paper |
+| `-e`, `--eject` | `1` | Number of blank lines printed after the ticket to advance paper (with `0` and no `--cut`, one newline is still sent to finish the footer line) |
 | `--landscape` | off | Rotate all output 90° for banner/landscape printing (alpha) |
 
 ### Logo
@@ -180,6 +181,8 @@ The graphics implementation flag controls how images are sent to the printer. Th
 | `bitImageRaster` | Citizen CT-S310, some EPSON models |
 | `graphics` | EPSON |
 | `bitImageColumn` | Generic 58 mm printers (default) |
+
+Each job starts with a printer reset (`ESC @`), and text lines are always finished before an image is sent. An unterminated line (e.g. `printf 'hello' |`) may make `bitImageRaster` images print as junk on some Epson printers.
 
 ---
 

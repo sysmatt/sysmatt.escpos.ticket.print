@@ -7,6 +7,7 @@ import os
 import re
 import subprocess
 import sys
+import termios
 import textwrap
 from string import ascii_letters
 
@@ -80,12 +81,15 @@ parser.add_argument(      "--dummy",      help="do everything except sending out
 parser.add_argument(      "--new-text-render", help="use textbbox-based TTF rendering (exact canvas sizing, correct wrap width)", action='store_true')
 parser.add_argument(      "--autorotate", help="auto-rotate landscape --image inputs to maximise print size", action='store_true')
 parser.add_argument(      "--impl",       help="graphics implementation: bitImageRaster, graphics, or bitImageColumn (default). bitImageRaster works well with Citizen CT-S310; bitImageColumn works with generic 58mm units. YMMV.", type=str, default='bitImageColumn')
+parser.add_argument(      "--fragment-height", help="send images in slices of at most this many rows (default: 256); bitImageColumn rounds to a multiple of 24", type=int, default=256)
 parser.add_argument("title",              help="ticket title (required)", type=str, default="Ticket")
 
 args = parser.parse_args()
 
 if args.pixwidth <= 0:
     parser.error(f"--pixwidth must be > 0 (got {args.pixwidth})")
+if args.fragment_height <= 0:
+    parser.error(f"--fragment-height must be > 0 (got {args.fragment_height})")
 
 if args.verbose:
     logger.setLevel(logging.INFO)
@@ -225,6 +229,9 @@ p = escpos.printer.Dummy()
 p.profile.profile_data['media']['width']['pixels'] = args.pixwidth
 imageImpl = args.impl
 
+# ESC @: start from a known state, whatever the previous job left behind
+p._raw(b'\x1b@')
+
 if args.density:
     d = int(args.density)
     logger.info(f'--density=[{args.density}] d[{d}]')
@@ -234,9 +241,39 @@ if args.density:
     p._raw(cmd)
 
 
+def slice_height(width):
+    rows = args.fragment_height
+    if imageImpl == 'bitImageColumn':
+        # Columns are sent in 24-dot bands; a partial band would leave a seam
+        return max(24, rows - rows % 24)
+    if imageImpl == 'graphics':
+        # GS ( L has a 16-bit length covering 12 header bytes plus the raster;
+        # python-escpos 3.1 silently truncates it when it overflows
+        return max(1, min(rows, (0xffff - 12) // ((width + 7) // 8)))
+    return min(rows, 0xffff)
+
+
 def print_image(im, center=False):
-    p.image(im, high_density_vertical=True, high_density_horizontal=True,
-            fragment_height=960, impl=imageImpl, center=center)
+    # Dither the whole image before slicing (inverted, as python-escpos does)
+    # so that slice boundaries don't show
+    rgba = im.convert('RGBA')
+    flat = Image.new('RGB', rgba.size, 'white')
+    flat.paste(rgba, mask=rgba.getchannel('A'))
+    bits = ImageOps.invert(flat.convert('L')).convert('1', dither=Image.Dither.FLOYDSTEINBERG)
+    im = ImageOps.invert(bits.convert('L'))
+
+    # Centre and slice here: python-escpos mis-sizes the fragments of a
+    # centred image, printing a black band beside it
+    if center and im.width < args.pixwidth:
+        canvas = Image.new('L', (args.pixwidth, im.height), 255)
+        canvas.paste(im, ((args.pixwidth - im.width) // 2, 0))
+        im = canvas
+
+    rows = slice_height(im.width)
+    for top in range(0, im.height, rows):
+        part = im.crop((0, top, im.width, min(top + rows, im.height)))
+        p.image(part, high_density_vertical=True, high_density_horizontal=True,
+                fragment_height=rows, impl=imageImpl)
 
 
 def print_sep(height=8):
@@ -248,6 +285,21 @@ def set_text(align='left', bold=False, size=1, font='a', smooth=False):
           width=size, height=size, density=9, invert=False,
           smooth=smooth, flip=False, double_width=False,
           double_height=False, custom_size=True)
+
+
+def write_tty(dev, data):
+    # Stop the tty layer rewriting bytes (e.g. LF -> CR LF) inside image data.
+    # Not tty.setraw(): that would also turn off XON/XOFF flow control.
+    saved = termios.tcgetattr(dev)
+    raw = termios.tcgetattr(dev)
+    raw[1] &= ~termios.OPOST
+    raw[3] &= ~(termios.ECHO | termios.ECHONL | termios.ICANON | termios.ISIG)
+    termios.tcsetattr(dev, termios.TCSADRAIN, raw)
+    try:
+        dev.write(data)
+        dev.flush()
+    finally:
+        termios.tcsetattr(dev, termios.TCSADRAIN, saved)
 
 
 # --- Ticket rendering ---
@@ -296,6 +348,10 @@ else:
         for ctr, line in enumerate(lines):
             if args.head > 0 and ctr >= args.head:
                 break
+            # An unterminated last line would stay in the print buffer, and
+            # GS v 0 (bitImageRaster) and barcodes need that buffer empty
+            if not line.endswith('\n'):
+                line += '\n'
             p.text(line)
             handleBarcodes(line)
 
@@ -336,6 +392,9 @@ p.text(f'[{datetime.datetime.now()}] {args.trailer}')
 
 for _ in range(args.eject):
     p.text('\n')
+if args.eject <= 0 and not args.cut:
+    # Never leave the footer in the print buffer for the next job (cut feeds by itself)
+    p.text('\n')
 
 if args.cut:
     p.cut(mode='PART')
@@ -347,11 +406,14 @@ if args.dummy:
 elif args.device:
     logger.info(f'Direct device output: {args.device}')
     with open(args.device, 'wb') as dev:
-        dev.write(p.output)
+        if dev.isatty():
+            write_tty(dev, p.output)
+        else:
+            dev.write(p.output)
 else:
     lp_cmd = ['lp']
     if args.remote:
         lp_cmd += ['-h', args.remote]
-    lp_cmd += ['-d', args.dest]
+    lp_cmd += ['-d', args.dest, '-o', 'raw']
     with subprocess.Popen(lp_cmd, stdin=subprocess.PIPE) as pr:
         pr.stdin.write(p.output)
