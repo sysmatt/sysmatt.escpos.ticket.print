@@ -52,7 +52,7 @@ parser.add_argument("-D", "--debug",      help="enable debug output and save int
 parser.add_argument("-l", "--logo",       help="image file to print at top of ticket", type=str)
 parser.add_argument(      "--landscape",  help="rotate everything to landscape for banner printing (alpha); only works reliably with TTF fonts", action="store_true")
 parser.add_argument(      "--logomax",    help="resize logo so neither dimension exceeds this many pixels", type=int)
-parser.add_argument("-p", "--profile",    help="ESC/POS printer profile name", type=str)
+parser.add_argument("-p", "--profile",    help="ESC/POS printer profile name (accepted but currently ignored)", type=str)
 parser.add_argument(      "--header",     help="super-header text printed above the title in extra large text", type=str, default="")
 parser.add_argument(      "--headerttf",  help="render header as an image using this TTF font file (--hsize controls font size)", type=str, default='')
 parser.add_argument(      "--titlettf",   help="render title as an image using this TTF font file (--tsize controls font size)", type=str, default='')
@@ -70,7 +70,7 @@ parser.add_argument("-C", "--center",     help="centre-align the title (default:
 parser.add_argument("-e", "--eject",      help="blank lines printed after the ticket to advance paper", type=int, default=1)
 parser.add_argument(      "--density",    help="print density (alpha; ESC/POS fn=49, not supported on all models)", type=str, default='')
 parser.add_argument("-R", "--remote",     help="remote print spooler host (lp -h HOST)", type=str, default="")
-parser.add_argument(      "--image",      help="image file to print after body text (repeatable); images are resized and rotated", type=str, action='append')
+parser.add_argument(      "--image",      help="image file to print after body text (repeatable); resized to fit and EXIF-rotated (see --autorotate)", type=str, action='append')
 parser.add_argument(      "--bodyttf",    help="render body text as an image using this TTF font file (--size controls font size)", type=str, default='')
 parser.add_argument(  "--bodyttfwrap",    help="force word-wrap at N characters when rendering body with TTF (0 = auto)", type=int, default=0)
 parser.add_argument(      "--imagesep",   help="print a separator bar between images", action='store_true')
@@ -357,6 +357,7 @@ else:
             p.text(line)
             handleBarcodes(line)
 
+imageErrors = 0
 if args.image:
     logo_max = (10000, args.pixwidth) if args.landscape else (args.pixwidth, 1500)
     for imageFile in args.image:
@@ -376,6 +377,7 @@ if args.image:
                 im = im.rotate(90, expand=True)
             print_image(im, center=True)
         except Exception as err:
+            imageErrors += 1
             logger.error(f'While opening image file: {imageFile}, Got error: {err}')
         if args.imagename:
             set_text()
@@ -426,3 +428,7 @@ else:
         logger.error(f'lp failed with exit code {rc}')
         # a negative code means lp was killed by a signal
         sys.exit(rc if rc > 0 else 1)
+
+if imageErrors:
+    # The rest of the ticket was still printed
+    sys.exit(1)

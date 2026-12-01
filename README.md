@@ -75,7 +75,7 @@ echo -e "Line 1\nLine 2\nLine 3" | ./sysmatt.escpos.ticket.print \
 |------|---------|-------------|
 | `-d`, `--dest` | `citizen-raw` | CUPS printer destination name |
 | `-R`, `--remote` | _(local)_ | Remote print spooler host (`lp -h HOST`) |
-| `-p`, `--profile` | _(none)_ | ESC/POS printer profile name |
+| `-p`, `--profile` | _(none)_ | ESC/POS printer profile name (accepted but currently ignored) |
 | `-P`, `--pixwidth` | `576` | Printable pixel width — CT-S310: `576`, generic 58 mm: `384` |
 | `--impl` | `bitImageColumn` | Graphics implementation: `bitImageRaster`, `graphics`, or `bitImageColumn` — see [Choosing `--impl`](#choosing---impl) |
 | `--fragment-height` | `256` | Send images in slices of at most this many rows. `bitImageColumn` rounds to a multiple of 24; `graphics` is capped to fit its length field |
@@ -125,7 +125,7 @@ echo -e "Line 1\nLine 2\nLine 3" | ./sysmatt.escpos.ticket.print \
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `--image FILE` | _(none)_ | Image file to print after the body (repeatable) |
+| `--image FILE` | _(none)_ | Image file to print after the body (repeatable); resized to fit and rotated per EXIF. If one can't be read, the rest still prints and the exit code is 1 |
 | `--imagesep` | off | Print a separator bar between images |
 | `--imagename` | off | Print the filename below each image |
 | `--autorotate` | off | Auto-rotate landscape images to maximise print size |
