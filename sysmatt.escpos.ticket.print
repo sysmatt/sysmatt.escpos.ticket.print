@@ -15,7 +15,6 @@ import escpos.printer
 import numpy as np
 from barcode.codex import Code39
 from escpos.capabilities import CAPABILITIES
-from escpos.exceptions import BarcodeCodeError
 from PIL import ExifTags, Image, ImageChops, ImageDraw, ImageFont, ImageOps
 
 # Separator bar: 2px white / 3px black / 3px white
@@ -124,11 +123,20 @@ if args.debug:
 titleAlign = 'center' if args.center else 'left'
 
 
+# Anything that failed but didn't stop the ticket printing; sets the exit code
+printErrors = 0
+
+
 def handleBarcodes(chunk):
     # Inline CODE39 barcode: surround a word with asterisks, e.g. *BARCODE*
     for bcdata in re.findall(r'[\n\s]\*(\w+)\*[\s\n]', chunk):
         logger.debug(f'bcdata[{bcdata}]')
+        # The text itself has already been printed, so skipping loses nothing
         if len(bcdata) > 20:
+            logger.warning(f'Not printing barcode, longer than 20 characters: {bcdata}')
+            continue
+        if not p.check_barcode('CODE39', bcdata):
+            logger.warning(f'Not printing barcode, not valid CODE39 (A-Z and 0-9 only): {bcdata}')
             continue
         if p.profile.supports('barcodeA') or p.profile.supports('barcodeB'):
             p.barcode(bcdata, 'CODE39')
@@ -141,8 +149,7 @@ def handleBarcodes(chunk):
 def print_soft_barcode(bcdata):
     # For profiles without hardware barcodes. python-escpos has its own software
     # fallback, but it appends a checksum character and ignores --impl.
-    if not p.check_barcode('CODE39', bcdata):
-        raise BarcodeCodeError(f"Barcode '{bcdata}' not in a valid format for type 'CODE39'")
+    global printErrors
     pattern = Code39(bcdata, add_checksum=False).build()[0]
     bars = Image.new('L', (len(pattern), 1))
     bars.putdata([0 if module == '1' else 255 for module in pattern])
@@ -154,6 +161,7 @@ def print_soft_barcode(bcdata):
             set_text(align='center')
             p.text(f'{bcdata}\n')
             return
+    printErrors += 1
     logger.error(f'Barcode too wide to print: {bcdata}')
 
 
@@ -413,7 +421,6 @@ else:
             p.text(line)
             handleBarcodes(line)
 
-imageErrors = 0
 if args.image:
     logo_max = (10000, args.pixwidth) if args.landscape else (args.pixwidth, 1500)
     for imageFile in args.image:
@@ -433,7 +440,7 @@ if args.image:
                 im = im.rotate(90, expand=True)
             print_image(im, center=True)
         except Exception as err:
-            imageErrors += 1
+            printErrors += 1
             logger.error(f'While opening image file: {imageFile}, Got error: {err}')
         if args.imagename:
             set_text()
@@ -485,6 +492,6 @@ else:
         # a negative code means lp was killed by a signal
         sys.exit(rc if rc > 0 else 1)
 
-if imageErrors:
+if printErrors:
     # The rest of the ticket was still printed
     sys.exit(1)
