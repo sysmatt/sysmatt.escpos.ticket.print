@@ -6,9 +6,11 @@ A command-line Python utility for printing formatted tickets to ESC/POS-compatib
 
 ## Requirements
 
+- Linux or macOS (serial `--device` output uses `termios`, so the script doesn't start on Windows)
 - Python 3.8+
-- [`python-escpos`](https://github.com/python-escpos/python-escpos) (see install note below)
-- Pillow
+- [`python-escpos`](https://github.com/python-escpos/python-escpos) 3.1 or newer (see install note below)
+- python-barcode (also installed by python-escpos)
+- Pillow 9.1 or newer
 - NumPy
 
 ### Installing dependencies
@@ -64,7 +66,7 @@ echo -e "Line 1\nLine 2\nLine 3" | ./sysmatt.escpos.ticket.print \
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `TITLE` | `Ticket` | The ticket title (required, positional) |
+| `TITLE` | — | The ticket title (required, positional) |
 | `-v`, `--verbose` | off | Increase output verbosity |
 | `-D`, `--debug` | off | Enable debug output and save intermediate images to `/tmp/` |
 | `--dummy` | off | Run everything except sending output to the printer |
@@ -73,12 +75,13 @@ echo -e "Line 1\nLine 2\nLine 3" | ./sysmatt.escpos.ticket.print \
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `-d`, `--dest` | `citizen-raw` | CUPS printer destination name |
+| `-d`, `--dest` | `citizen-raw` | CUPS printer destination name; sent with `lp -o raw` |
+| `--device` | _(none)_ | Write directly to this device instead of CUPS (e.g. `/dev/usb/lp0`, `/dev/ttyUSB0`). Serial ports are written without any LF → CR LF translation; flow control is left as configured |
 | `-R`, `--remote` | _(local)_ | Remote print spooler host (`lp -h HOST`) |
 | `-p`, `--profile` | _(none)_ | python-escpos printer profile name — see [Printer profiles](#printer-profiles) |
 | `--list-profiles` | | List profile names with their pixel widths and exit |
 | `-P`, `--pixwidth` | from `--profile`, else `576` | Printable pixel width — CT-S310: `576`, generic 58 mm: `384` |
-| `--impl` | `bitImageColumn` | Graphics implementation: `bitImageRaster`, `graphics`, or `bitImageColumn` — see [Choosing `--impl`](#choosing---impl) |
+| `--impl` | `bitImageColumn` | How images are sent: `bitImageRaster`, `graphics`, or `bitImageColumn` (anything else is an error) — see [Choosing `--impl`](#choosing---impl) |
 | `--fragment-height` | `256` | Send images in slices of at most this many rows. `bitImageColumn` rounds to a multiple of 24; `graphics` is capped to fit its length field |
 | `--density` | _(unset)_ | Print density (alpha; ESC/POS fn=49, not supported on all models) |
 
@@ -86,7 +89,7 @@ echo -e "Line 1\nLine 2\nLine 3" | ./sysmatt.escpos.ticket.print \
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `-C`, `--center` | off | Centre-align the title (default: left) |
+| `-C`, `--center` | off | Centre-align a plain-text header and title (default: left). TTF-rendered ones are always centred |
 | `-S`, `--size` | `1` | Body text size multiplier |
 | `-T`, `--tsize` | `2` | Title text size multiplier |
 | `--hsize` | `4` | Header text size multiplier |
@@ -127,7 +130,7 @@ echo -e "Line 1\nLine 2\nLine 3" | ./sysmatt.escpos.ticket.print \
 | Flag | Default | Description |
 |------|---------|-------------|
 | `--image FILE` | _(none)_ | Image file to print after the body (repeatable); resized to fit and rotated per EXIF. If one can't be read, the rest still prints and the exit code is 1 |
-| `--imagesep` | off | Print a separator bar between images |
+| `--imagesep` | off | Print a separator bar before each image |
 | `--imagename` | off | Print the filename below each image |
 | `--autorotate` | off | Auto-rotate landscape images to maximise print size |
 
@@ -145,7 +148,7 @@ Inline **CODE39 barcodes** can be embedded in body text by surrounding a word wi
 | Flag | Default | Description |
 |------|---------|-------------|
 | `-c`, `--cut` | off | Partial-cut the paper after printing |
-| `-b`, `--beep` | off | Trigger the printer buzzer after printing |
+| `-b`, `--beep` | off | Sound the printer buzzer after printing (not all printers have one) |
 | `-t`, `--trailer` | _(none)_ | Small text appended after the timestamp in the ticket footer |
 
 ---
@@ -212,7 +215,7 @@ Renders text onto a large scratch canvas (up to 40 megapixels), then uses `Image
 
 ### New renderer (`--new-text-render`)
 
-Uses Pillow's `draw.textbbox()` to measure exact text dimensions before allocating the canvas, so the image is sized to fit the text from the start — no scratch canvas, no `ImageChops` autocrop. Word-wrap width is calculated against `--pixwidth` directly, which is more accurate. Requires Pillow 8.0.0 or newer (included in `requirements.txt`).
+Uses Pillow's `draw.textbbox()` to measure exact text dimensions before allocating the canvas, so the image is sized to fit the text from the start — no scratch canvas, no `ImageChops` autocrop. Word-wrap width is calculated against `--pixwidth` directly, which is more accurate.
 
 ---
 
@@ -221,6 +224,7 @@ Uses Pillow's `draw.textbbox()` to measure exact text dimensions before allocati
 - `--landscape` is **alpha** quality and only works reliably with TTF-rendered text.
 - `--density` is **alpha** and may have no effect on some printer models.
 - Image output quality varies significantly by printer and `--impl` setting.
+- With CUPS, a zero exit code only means `lp` accepted the job; an offline or out-of-paper printer isn't reported.
 
 ---
 

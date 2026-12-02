@@ -1,3 +1,4 @@
-python-escpos
-Pillow
+python-escpos>=3.1
+python-barcode
+Pillow>=9.1
 numpy
