@@ -138,7 +138,7 @@ echo -e "Line 1\nLine 2\nLine 3" | ./sysmatt.escpos.ticket.print \
 | `--qrdata DATA` | _(none)_ | Print a QR code at the bottom (repeatable) |
 | `--qrsize` | `3` | QR code size, 1–16 |
 
-Inline **CODE39 barcodes** can be embedded in body text by surrounding a word with asterisks: `*BARCODE*`. It can be anywhere on a line, with only whitespace or the line's start/end on either side. Only `A`–`Z` and `0`–`9` are valid, up to 20 characters. Anything else is printed as plain text with a warning. A barcode too wide for the paper is logged as an error when it has to be drawn as an image, and the exit code is 1.
+Inline **CODE39 barcodes** can be embedded in body text by surrounding a word with asterisks: `*BARCODE*`. It can be anywhere on a line, with only whitespace or the line's start/end on either side. Only `A`–`Z` and `0`–`9` are valid, up to 20 characters. Anything else is printed as plain text with a warning. Long barcodes are printed with narrower bars to fit the paper. Bars are never narrower than 2 dots, as they wouldn't scan reliably. If a barcode still doesn't fit (more than 17 characters at 576 dots), its text is printed, an error is logged and the exit code is 1.
 
 ### Finishing
 

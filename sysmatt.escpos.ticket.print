@@ -141,11 +141,30 @@ def handleBarcodes(chunk):
             logger.warning(f'Not printing barcode, not valid CODE39 (A-Z and 0-9 only): {bcdata}')
             continue
         if p.profile.supports('barcodeA') or p.profile.supports('barcodeB'):
-            p.barcode(bcdata, 'CODE39')
+            print_hw_barcode(bcdata)
         else:
             print_soft_barcode(bcdata)
         # barcode() leaves the printer centred; put the body text style back
         set_text(size=args.size)
+
+
+# Epson GS w bar width -> (narrow, wide) bar in dots, for CODE39
+HW_CODE39_BARS = {3: (3, 8), 2: (2, 5)}
+
+
+def print_hw_barcode(bcdata):
+    # The printer silently drops a barcode wider than the paper, so narrow
+    # the bars if needed. Below 2 dots it wouldn't scan reliably anyway.
+    global printErrors
+    chars = len(bcdata) + 2  # plus the * start/stop characters
+    for width, (narrow, wide) in HW_CODE39_BARS.items():
+        # each character: 6 narrow + 3 wide bars, then a narrow gap (not after the last)
+        dots = chars * (6 * narrow + 3 * wide) + (chars - 1) * narrow
+        if dots <= args.pixwidth:
+            p.barcode(bcdata, 'CODE39', width=width)
+            return
+    printErrors += 1
+    logger.error(f'Barcode too wide to print: {bcdata}')
 
 
 def print_soft_barcode(bcdata):
@@ -155,9 +174,9 @@ def print_soft_barcode(bcdata):
     pattern = Code39(bcdata, add_checksum=False).build()[0]
     bars = Image.new('L', (len(pattern), 1))
     bars.putdata([0 if module == '1' else 255 for module in pattern])
-    # 3 dots per module like the hardware barcodes, less if it wouldn't fit
-    # along with a 10-module quiet zone on each side
-    for dots in (3, 2, 1):
+    # 3 dots per module, 2 if it wouldn't fit along with a 10-module quiet
+    # zone on each side. 1-dot bars wouldn't scan reliably.
+    for dots in (3, 2):
         if (bars.width + 20) * dots <= args.pixwidth:
             print_image(bars.resize((bars.width * dots, 64), Image.Resampling.NEAREST), center=True)
             set_text(align='center')
