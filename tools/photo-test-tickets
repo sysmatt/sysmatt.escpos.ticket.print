@@ -25,9 +25,9 @@ fi
 SETTINGS=(
     "before (no adjustment)|--no-enhance"
     "defaults|"
-    "gamma 1.2 (darker)|--gamma 1.2"
-    "gamma 1.8 (lighter)|--gamma 1.8"
-    "gamma 2.2 (lightest)|--gamma 2.2"
+    "gamma 1.2|--gamma 1.2"
+    "gamma 1.5 (old default)|--gamma 1.5"
+    "gamma 1.8|--gamma 1.8"
     "no autocontrast|--autocontrast 0"
     "no sharpening|--sharpen 0"
     "strong sharpening|--sharpen 150"

@@ -102,7 +102,7 @@ parser.add_argument(      "--new-text-render", help="use textbbox-based TTF rend
 parser.add_argument(      "--autorotate", help="auto-rotate landscape --image inputs to maximise print size", action='store_true')
 parser.add_argument(      "--impl",       help="how images are sent (default: %(default)s). bitImageRaster works well with Citizen CT-S310; bitImageColumn works with generic 58mm units. YMMV.", type=str, default='bitImageColumn', choices=['bitImageRaster', 'graphics', 'bitImageColumn'])
 parser.add_argument(      "--no-enhance", help="don't adjust photos before dithering (see --gamma, --autocontrast, --sharpen)", action='store_true')
-parser.add_argument(      "--gamma",      help="photos: lighten midtones to offset thermal dot spread; 1 = off (default: %(default)s)", type=float, default=1.5)
+parser.add_argument(      "--gamma",      help="photos: lighten midtones to offset thermal dot spread; 1 = off (default: %(default)s)", type=float, default=2.2)
 parser.add_argument(      "--autocontrast", help="photos: stretch contrast, clipping this %% of the darkest and lightest pixels; 0 = off (default: %(default)s)", type=float, default=1.0)
 parser.add_argument(      "--sharpen",    help="photos: unsharp-mask strength in %%; 0 = off (default: %(default)s)", type=int, default=80)
 parser.add_argument(      "--dither",     help="photos: dithering method (default: %(default)s)", type=str, default='floyd', choices=['floyd', 'atkinson'])

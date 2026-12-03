@@ -142,7 +142,7 @@ Photos given with `--logo` or `--image` are adjusted before dithering, to make u
 |------|---------|-------------|
 | `--no-enhance` | off | Turn off `--autocontrast`, `--gamma` and `--sharpen` |
 | `--autocontrast` | `1` | Stretch contrast, clipping this % of the darkest and lightest pixels; `0` = off. Can turn dark backgrounds solid black |
-| `--gamma` | `1.5` | Lighten mid-tones to offset thermal dot spread; `1` = off, higher = lighter. Black and white are unchanged |
+| `--gamma` | `2.2` | Lighten mid-tones to offset thermal dot spread; `1` = off, higher = lighter. Black and white are unchanged |
 | `--sharpen` | `80` | Unsharp-mask strength in %; `0` = off |
 | `--dither` | `floyd` | `floyd` (Floyd–Steinberg) or `atkinson` (cleaner highlights, more contrast) |
 
