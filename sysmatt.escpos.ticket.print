@@ -15,7 +15,7 @@ import escpos.printer
 import numpy as np
 from barcode.codex import Code39
 from escpos.capabilities import CAPABILITIES
-from PIL import ExifTags, Image, ImageChops, ImageDraw, ImageFont, ImageOps
+from PIL import ExifTags, Image, ImageChops, ImageDraw, ImageFilter, ImageFont, ImageOps
 
 # Separator bar: 2px white / 3px black / 3px white
 sepPixImage = Image.fromarray(np.array([
@@ -101,6 +101,11 @@ parser.add_argument(      "--dummy",      help="do everything except sending out
 parser.add_argument(      "--new-text-render", help="use textbbox-based TTF rendering (exact canvas sizing, correct wrap width)", action='store_true')
 parser.add_argument(      "--autorotate", help="auto-rotate landscape --image inputs to maximise print size", action='store_true')
 parser.add_argument(      "--impl",       help="how images are sent (default: %(default)s). bitImageRaster works well with Citizen CT-S310; bitImageColumn works with generic 58mm units. YMMV.", type=str, default='bitImageColumn', choices=['bitImageRaster', 'graphics', 'bitImageColumn'])
+parser.add_argument(      "--no-enhance", help="don't adjust photos before dithering (see --gamma, --autocontrast, --sharpen)", action='store_true')
+parser.add_argument(      "--gamma",      help="photos: lighten midtones to offset thermal dot spread; 1 = off (default: %(default)s)", type=float, default=1.5)
+parser.add_argument(      "--autocontrast", help="photos: stretch contrast, clipping this %% of the darkest and lightest pixels; 0 = off (default: %(default)s)", type=float, default=1.0)
+parser.add_argument(      "--sharpen",    help="photos: unsharp-mask strength in %%; 0 = off (default: %(default)s)", type=int, default=80)
+parser.add_argument(      "--dither",     help="photos: dithering method (default: %(default)s)", type=str, default='floyd', choices=['floyd', 'atkinson'])
 parser.add_argument(      "--fragment-height", help="send images in slices of at most this many rows (default: 256); bitImageColumn rounds to a multiple of 24", type=int, default=256)
 parser.add_argument("title",              help="ticket title (required)", type=str, default="Ticket")
 
@@ -112,6 +117,12 @@ if args.pixwidth is None:
     args.pixwidth = (args.profile and profile_pixwidth(args.profile)) or DEFAULT_PIXWIDTH
 if args.pixwidth <= 0:
     parser.error(f"--pixwidth must be > 0 (got {args.pixwidth})")
+if args.gamma <= 0:
+    parser.error(f"--gamma must be > 0 (got {args.gamma})")
+if not 0 <= args.autocontrast < 50:
+    parser.error(f"--autocontrast must be from 0 to under 50 (got {args.autocontrast})")
+if args.sharpen < 0:
+    parser.error(f"--sharpen must be >= 0 (got {args.sharpen})")
 if args.fragment_height <= 0:
     parser.error(f"--fragment-height must be > 0 (got {args.fragment_height})")
 
@@ -338,14 +349,68 @@ def slice_height(width):
     return min(rows, 0xffff)
 
 
-def print_image(im, center=False):
-    # Dither the whole image before slicing (inverted, as python-escpos does)
-    # so that slice boundaries don't show
+# Below this share of mid-grey pixels an image is treated as line art and
+# left exactly as it is
+PHOTO_MIDTONE_SHARE = 0.10
+
+
+def enhance_photo(grey):
+    # Prepare a greyscale photo for a thermal printer. Pure black and white are
+    # unchanged by every step, and line art is skipped altogether.
+    hist = grey.histogram()
+    midtones = sum(hist[32:224]) / (grey.width * grey.height)
+    logger.debug(f'enhance_photo: midtone share {midtones:.2f}')
+    if args.no_enhance or midtones < PHOTO_MIDTONE_SHARE:
+        return grey
+    if args.autocontrast:
+        grey = ImageOps.autocontrast(grey, cutoff=args.autocontrast)
+    if args.gamma != 1:
+        # Thermal dots spread, so midtones print darker than they should
+        grey = grey.point([round(255 * (i / 255) ** (1 / args.gamma)) for i in range(256)])
+    if args.sharpen:
+        # Dithering softens edges
+        grey = grey.filter(ImageFilter.UnsharpMask(radius=2, percent=args.sharpen, threshold=2))
+    return grey
+
+
+def atkinson(grey):
+    # Atkinson dithering: passes on only 6/8 of the error, which keeps
+    # highlights clean and contrast high. Not available in Pillow.
+    a = np.asarray(grey, dtype=np.float32).copy()
+    h, w = a.shape
+    a = np.pad(a, ((0, 2), (1, 2)))
+    for y in range(h):
+        row, below, below2 = a[y], a[y + 1], a[y + 2]
+        for x in range(1, w + 1):
+            old = row[x]
+            new = 255.0 if old >= 128 else 0.0
+            row[x] = new
+            e = (old - new) / 8
+            row[x + 1] += e
+            row[x + 2] += e
+            below[x - 1] += e
+            below[x] += e
+            below[x + 1] += e
+            below2[x] += e
+    return Image.fromarray(np.where(a[:h, 1:w + 1] >= 128, 255, 0).astype(np.uint8))
+
+
+def print_image(im, center=False, photo=False):
+    # Dither the whole image before slicing so that slice boundaries don't show
     rgba = im.convert('RGBA')
     flat = Image.new('RGB', rgba.size, 'white')
     flat.paste(rgba, mask=rgba.getchannel('A'))
-    bits = ImageOps.invert(flat.convert('L')).convert('1', dither=Image.Dither.FLOYDSTEINBERG)
-    im = ImageOps.invert(bits.convert('L'))
+    grey = flat.convert('L')
+    if photo:
+        grey = enhance_photo(grey)
+    if photo and args.dither == 'atkinson':
+        im = atkinson(grey)
+    else:
+        # Inverted, as python-escpos does, so the result matches its own dithering
+        bits = ImageOps.invert(grey).convert('1', dither=Image.Dither.FLOYDSTEINBERG)
+        im = ImageOps.invert(bits.convert('L'))
+    if photo and args.debug:
+        im.save(f'/tmp/print_image-dithered{datetime.datetime.now()}.png')
 
     # Centre and slice here: python-escpos mis-sizes the fragments of a
     # centred image, printing a black band beside it
@@ -402,7 +467,7 @@ if args.logo:
         im.thumbnail(logo_max)
         if args.landscape:
             im = im.rotate(90, expand=True)
-        print_image(im, center=True)
+        print_image(im, center=True, photo=True)
     except Exception as err:
         # Like --image: print the rest of the ticket, then exit 1
         printErrors += 1
@@ -466,7 +531,7 @@ if args.image:
             im.thumbnail(logo_max)
             if args.landscape:
                 im = im.rotate(90, expand=True)
-            print_image(im, center=True)
+            print_image(im, center=True, photo=True)
         except Exception as err:
             printErrors += 1
             logger.error(f'While opening image file: {imageFile}, Got error: {err}')

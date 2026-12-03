@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# Print the same photo(s) with a range of photo settings, one labelled ticket
+# per setting, to compare on paper.
+#
+#   tools/photo-test-tickets [PRINT OPTIONS] -- IMAGE...
+#
+# PRINT OPTIONS go to sysmatt.escpos.ticket.print unchanged, e.g.
+#   -d QUEUE | --device DEV, --impl, -p PROFILE, -c (cut between tickets),
+#   --logomax N (smaller test photos, less paper),
+#   --dummy -D (no printing; dithered results are saved to /tmp/ instead)
+#
+# Set ONLY to a space-separated list of setting numbers to print a subset,
+# e.g. ONLY="1 2 9". Run with --list to see the numbers.
+
+set -euo pipefail
+
+PRINT="$(dirname "$0")/../sysmatt.escpos.ticket.print"
+
+# label | options. Each ticket shows both. Edit freely.
+SETTINGS=(
+    "before (no adjustment)|--no-enhance"
+    "defaults|"
+    "gamma 1.2 (darker)|--gamma 1.2"
+    "gamma 1.8 (lighter)|--gamma 1.8"
+    "gamma 2.2 (lightest)|--gamma 2.2"
+    "no autocontrast|--autocontrast 0"
+    "no sharpening|--sharpen 0"
+    "strong sharpening|--sharpen 150"
+    "atkinson dither|--dither atkinson"
+    "atkinson, gamma 1.2|--dither atkinson --gamma 1.2"
+)
+
+if [[ "${1:-}" == "--list" ]]; then
+    for i in "${!SETTINGS[@]}"; do
+        printf '%2d  %-26s %s\n' $((i + 1)) "${SETTINGS[i]%%|*}" "${SETTINGS[i]#*|}"
+    done
+    exit 0
+fi
+
+opts=()
+while [[ $# -gt 0 && "$1" != "--" ]]; do
+    opts+=("$1")
+    shift
+done
+if [[ $# -eq 0 ]]; then
+    echo "usage: $0 [PRINT OPTIONS] -- IMAGE...   (or --list)" >&2
+    exit 2
+fi
+shift
+if [[ $# -eq 0 ]]; then
+    echo "$0: no images given" >&2
+    exit 2
+fi
+
+rc=0
+for image in "$@"; do
+    for i in "${!SETTINGS[@]}"; do
+        n=$((i + 1))
+        if [[ -n "${ONLY:-}" && " $ONLY " != *" $n "* ]]; then
+            continue
+        fi
+        label="${SETTINGS[i]%%|*}"
+        read -r -a extra <<< "${SETTINGS[i]#*|}"
+        echo "== $(basename "$image"): $n/${#SETTINGS[@]} $label" >&2
+        options="${SETTINGS[i]#*|}"
+        printf '%s\n%s\n' "$(basename "$image")" "options: ${options:-(none)}" |
+            "$PRINT" "${opts[@]}" --logo "$image" "${extra[@]}" \
+                --trailer "photo test $n" "$n/${#SETTINGS[@]} $label" || rc=1
+    done
+done
+exit $rc

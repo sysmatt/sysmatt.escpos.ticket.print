@@ -134,6 +134,20 @@ echo -e "Line 1\nLine 2\nLine 3" | ./sysmatt.escpos.ticket.print \
 | `--imagename` | off | Print the filename below each image |
 | `--autorotate` | off | Auto-rotate landscape images to maximise print size |
 
+### Photo adjustments
+
+Photos given with `--logo` or `--image` are adjusted before dithering, to make up for thermal printing. These settings don't affect text, separators, QR codes or barcodes. Images that are mostly black and white (fewer than 10% mid-grey pixels), such as line art and most logos, are left exactly as they are.
+
+| Flag | Default | Description |
+|------|---------|-------------|
+| `--no-enhance` | off | Turn off `--autocontrast`, `--gamma` and `--sharpen` |
+| `--autocontrast` | `1` | Stretch contrast, clipping this % of the darkest and lightest pixels; `0` = off. Can turn dark backgrounds solid black |
+| `--gamma` | `1.5` | Lighten mid-tones to offset thermal dot spread; `1` = off, higher = lighter. Black and white are unchanged |
+| `--sharpen` | `80` | Unsharp-mask strength in %; `0` = off |
+| `--dither` | `floyd` | `floyd` (Floyd–Steinberg) or `atkinson` (cleaner highlights, more contrast) |
+
+The best values depend on the printer and paper. `tools/photo-test-tickets` prints the same photo with a range of settings for comparison. With `--debug`, each dithered photo is also saved to `/tmp/`.
+
 ### QR codes & barcodes
 
 | Flag | Default | Description |
