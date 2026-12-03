@@ -100,8 +100,8 @@ echo -e "Line 1\nLine 2\nLine 3" | ./sysmatt.escpos.ticket.print \
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `-l`, `--logo` | _(none)_ | Image file to print at the top of the ticket |
-| `--logomax` | _(auto)_ | Resize logo so neither dimension exceeds this many pixels |
+| `-l`, `--logo` | _(none)_ | Image file to print at the top of the ticket. If it can't be read, the rest still prints and the exit code is 1 |
+| `--logomax` | _(auto)_ | Resize logo so neither dimension exceeds this many pixels (it is never made wider than the paper) |
 
 ### Header & title fonts
 

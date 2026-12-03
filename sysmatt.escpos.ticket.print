@@ -394,12 +394,19 @@ def write_tty(dev, data):
 if args.logo:
     logo_max = (10000, args.pixwidth) if args.landscape else (args.pixwidth, 1500)
     if args.logomax:
-        logo_max = (args.logomax, args.logomax)
-    im = autoRotateImage(Image.open(args.logo))
-    im.thumbnail(logo_max)
-    if args.landscape:
-        im = im.rotate(90, expand=True)
-    print_image(im, center=True)
+        # Never wider than the paper (in landscape the height becomes the width)
+        fit = min(args.logomax, args.pixwidth)
+        logo_max = (args.logomax, fit) if args.landscape else (fit, args.logomax)
+    try:
+        im = autoRotateImage(Image.open(args.logo))
+        im.thumbnail(logo_max)
+        if args.landscape:
+            im = im.rotate(90, expand=True)
+        print_image(im, center=True)
+    except Exception as err:
+        # Like --image: print the rest of the ticket, then exit 1
+        printErrors += 1
+        logger.error(f'While opening logo file: {args.logo}, Got error: {err}')
 
 print_sep(height=15)
 set_text()
