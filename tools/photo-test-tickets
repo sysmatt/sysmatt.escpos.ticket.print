@@ -11,10 +11,15 @@
 #
 # Set ONLY to a space-separated list of setting numbers to print a subset,
 # e.g. ONLY="1 2 9". Run with --list to see the numbers.
+# Set PYTHON to run the print script with a specific interpreter (e.g. a venv's
+# python3) instead of the one its #! line finds.
 
 set -euo pipefail
 
-PRINT="$(dirname "$0")/../sysmatt.escpos.ticket.print"
+PRINT=("$(dirname "$0")/../sysmatt.escpos.ticket.print")
+if [[ -n "${PYTHON:-}" ]]; then
+    PRINT=("$PYTHON" "${PRINT[0]}")
+fi
 
 # label | options. Each ticket shows both. Edit freely.
 SETTINGS=(
@@ -64,7 +69,7 @@ for image in "$@"; do
         echo "== $(basename "$image"): $n/${#SETTINGS[@]} $label" >&2
         options="${SETTINGS[i]#*|}"
         printf '%s\n%s\n' "$(basename "$image")" "options: ${options:-(none)}" |
-            "$PRINT" "${opts[@]}" --logo "$image" "${extra[@]}" \
+            "${PRINT[@]}" "${opts[@]}" --logo "$image" "${extra[@]}" \
                 --trailer "photo test $n" "$n/${#SETTINGS[@]} $label" || rc=1
     done
 done
